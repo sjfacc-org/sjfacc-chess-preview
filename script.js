@@ -1189,6 +1189,34 @@
       if (em) emailBits(em, card, acts);
       box.appendChild(card);
     };
+    // spec §120: one-page flat checklist of every pushed PDF with its live status, for printing / saving as PDF (Alex, 2026-11-27)
+    var checklistHtml = function (docs, dateText) {
+      var ORDER = ['Membership', 'Events', 'Help', 'Board of Trustees', 'Letters', 'Other'];
+      var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+      var rows = docs.map(function (d) { var sec = rvSection(d); return { d: d, sec: sec, label: sec[0] + (sec[1] ? ' › ' + sec[1] : '') }; });
+      rows.sort(function (a, b) { var x = ORDER.indexOf(a.sec[0]), y = ORDER.indexOf(b.sec[0]); return (x - y) || a.label.localeCompare(b.label) || String(a.d.docno || a.d.title).localeCompare(String(b.d.docno || b.d.title)); });
+      var done = rows.filter(function (r) { return r.d.decision === 'Approve'; }).length, last = '';
+      var body = rows.map(function (r) {
+        var st = r.d.decision === 'Approve' ? '☑' : '☐', note = r.d.decision === 'Approve' ? 'Approved ' + String(r.d.at || '').replace(/ at .*/, '') : r.d.decision === 'Deny' ? 'Denied' : r.d.decision === 'Revise' ? 'Revise' : 'Waiting';
+        var head = r.label !== last ? '<tr class="sec"><td colspan="3">' + esc(r.label) + '</td></tr>' : ''; last = r.label;
+        return head + '<tr><td class="bx">' + st + '</td><td>' + esc((r.d.docno ? r.d.docno + ' · ' : '') + (r.d.subject || r.d.title)) + '</td><td class="st">' + esc(note) + '</td></tr>';
+      }).join('');
+      return '<!doctype html><html><head><meta charset="utf-8"><title>SJFACC Downloads checklist</title><style>'
+        + '@page { size: Letter; margin: 0.4in; } body { font-family: Arial, Helvetica, sans-serif; font-size: 7.6pt; color: #111; margin: 0; }'
+        + 'h1 { font-size: 11pt; margin: 0 0 2pt; } .meta { margin: 0 0 6pt; color: #444; } table { width: 100%; border-collapse: collapse; }'
+        + 'td { padding: 1.2pt 3pt; border-bottom: .4pt solid #ddd; vertical-align: top; } td.bx { width: 12pt; font-size: 9pt; text-align: center; } td.st { width: 1.25in; color: #444; white-space: nowrap; }'
+        + 'tr.sec td { font-weight: 700; background: #eef1f6; border-bottom: .6pt solid #999; padding-top: 3pt; }</style></head><body>'
+        + '<h1>SJFACC · Admin → Downloads checklist</h1><p class="meta">As of ' + esc(dateText) + ' · Approved: ' + done + ' of ' + rows.length + ' · ☑ approved · ☐ not yet</p>'
+        + '<table>' + body + '</table></body></html>';
+    };
+    var rvLast = [];
+    var cbtn = document.getElementById('rv-checklist');
+    if (cbtn) cbtn.addEventListener('click', function () {
+      if (!rvLast.length) return say(rvMsg, 'Open the list first (it loads with Downloads).');
+      var w = window.open('', '_blank'); if (!w) return say(rvMsg, 'Allow pop-ups for this page to print the checklist.');
+      var now = new Date().toLocaleString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET';
+      w.document.write(checklistHtml(rvLast, now)); w.document.close(); w.focus(); setTimeout(function () { w.print(); }, 300);
+    });
     var loadReview = function () {
       if (!rvList) return;
       Promise.all([post({ form: 'admin_review_list', token: tok() }), post({ form: 'admin_trustee_emails', token: tok() }).catch(function () { return { ok: false }; })]).then(function (rr) {
@@ -1198,6 +1226,7 @@
         if (!res.ok) { say(rvMsg, res.error); return; }
         var used = {};
         var emFor = function (d) { var m = ems.filter(function (e) { return e.id === REVIEW_KEY_ID[d.key] || (e.docno && e.docno === d.docno); })[0]; if (m) used[m.id] = 1; return m; };
+        rvLast = res.docs.slice();
         var docs = res.docs.map(function (d) { return { d: d, sec: rvSection(d) }; });
         var orphan = ems.filter(function (e) { return !res.docs.some(function (d) { return e.id === REVIEW_KEY_ID[d.key] || (d.docno && d.docno === e.docno); }); });
         if (!docs.length && !orphan.length) { var n0 = document.createElement('p'); n0.className = 'note'; n0.textContent = 'Nothing pushed for review yet.'; rvList.appendChild(n0); return; }
